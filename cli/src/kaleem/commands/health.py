@@ -48,7 +48,7 @@ def health(
         print(bat.capacity)
         return
 
-    t = Table(title=f"🩺 Health: {system.hostname()}", title_justify="left", show_header=False)
+    t = Table(title=f"🐘 🩺 Health: {system.hostname()}", title_justify="left", show_header=False)
     t.add_column(style="bold")
     t.add_column()
 

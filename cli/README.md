@@ -1,6 +1,8 @@
-# kaleem 🛠️
+# kaleem 🐘
 
 Kaleem is the command-line assistant for the homelab server, built with [Typer](https://typer.tiangolo.com/).
+
+It is named after Kaleem, the kumki elephant of the Tamil Nadu forest department, in honour of his many successful kumki operations.
 
 ```text
 kaleem intro                      # banner + list of all commands

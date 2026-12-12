@@ -16,7 +16,7 @@ from kaleem.commands import fuel, health, intro
 
 app = typer.Typer(
     name="kaleem",
-    help="Kaleem: the homelab command centre.",
+    help="🐘 Kaleem: the homelab command centre.",
     no_args_is_help=True,
     rich_markup_mode="rich",
     context_settings={"help_option_names": ["-h", "--help"]},
@@ -25,7 +25,7 @@ app = typer.Typer(
 
 def _version_callback(value: bool) -> None:
     if value:
-        typer.echo(f"kaleem {__version__}")
+        typer.echo(f"🐘 kaleem {__version__}")
         raise typer.Exit()
 
 
@@ -36,7 +36,7 @@ def main(
         typer.Option("--version", "-V", callback=_version_callback, is_eager=True, help="Show version and exit."),
     ] = None,
 ) -> None:
-    """Kaleem: the homelab command centre."""
+    """🐘 Kaleem: the homelab command centre."""
 
 
 # ---- command registry -------------------------------------------------------

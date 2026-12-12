@@ -46,7 +46,7 @@ def fuel(
         fail(str(e))
 
     console.print(
-        f"\n⛽ [bold]{r.fuel.title()}[/] in [bold cyan]{r.city}[/] on {r.today.date:%a %d %b %Y}: "
+        f"\n🐘 ⛽ [bold]{r.fuel.title()}[/] in [bold cyan]{r.city}[/] on {r.today.date:%a %d %b %Y}: "
         f"[bold]₹ {r.today.price:.2f}[/]/L  {_change(r.today.change, r.today.percent)}\n"
     )
 
