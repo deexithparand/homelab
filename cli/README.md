@@ -11,6 +11,11 @@ kaleem fuel -p 7                  # ...plus the previous 7 days (max 9) in a tab
 kaleem fuel Bengaluru -t diesel   # another city / fuel type
 kaleem health                     # battery %, battery wear, CPU temp, load, RAM, disk, uptime
 kaleem health -q                  # just the battery %  (same as cat /sys/class/power_supply/BAT0/capacity)
+kaleem cpu                        # CPU in use vs free, per-core bars, top 10 processes
+kaleem cpu -g -n 5                # ...group processes by name (all chrome together), top 5
+kaleem cpu -w                     # live refresh like top (Ctrl+C to stop)
+kaleem gpu                        # GPU busy %, VRAM used/free, temp/power, processes on the GPU
+sudo $(which kaleem) gpu          # AMD/Intel: also see other users' processes
 kaleem --help / kaleem <cmd> -h
 ```
 
@@ -41,12 +46,17 @@ cli/
 └── src/kaleem/
     ├── main.py             # root Typer app + command registry  ← register new commands here
     ├── console.py          # shared rich console + fail() helper
+    ├── fmt.py              # shared colours, byte sizes, usage bars
     ├── commands/           # CLI layer: args, options, tables, colours
     │   ├── intro.py
+    │   ├── cpu.py
     │   ├── fuel.py
+    │   ├── gpu.py
     │   └── health.py
     └── services/           # pure logic: API calls, /sys & /proc readers (no printing)
+        ├── cpu.py          # /proc/stat + /proc/<pid>/stat sampling
         ├── fuel.py
+        ├── gpu.py          # nvidia-smi, or /sys/class/drm + DRM fdinfo (AMD/Intel)
         └── system.py
 ```
 

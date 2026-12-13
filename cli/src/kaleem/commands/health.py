@@ -7,21 +7,9 @@ from rich.table import Table
 from typing_extensions import Annotated
 
 from kaleem.console import console, fail
+from kaleem.fmt import human_bytes as _bytes
+from kaleem.fmt import pct_colour as _pct_colour
 from kaleem.services import system
-
-
-def _pct_colour(pct: float, warn: float, crit: float, higher_is_bad: bool = True) -> str:
-    bad = pct >= crit if higher_is_bad else pct <= crit
-    meh = pct >= warn if higher_is_bad else pct <= warn
-    return "red" if bad else "yellow" if meh else "green"
-
-
-def _bytes(n: float) -> str:
-    for unit in ("B", "KB", "MB", "GB", "TB"):
-        if n < 1024:
-            return f"{n:.1f} {unit}"
-        n /= 1024
-    return f"{n:.1f} PB"
 
 
 def _duration(seconds: float) -> str:

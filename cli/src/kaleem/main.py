@@ -12,7 +12,7 @@ import typer
 from typing_extensions import Annotated
 
 from kaleem import __version__
-from kaleem.commands import fuel, health, intro
+from kaleem.commands import cpu, fuel, gpu, health, intro
 
 app = typer.Typer(
     name="kaleem",
@@ -43,6 +43,8 @@ def main(
 app.command("intro")(intro.intro)
 app.command("fuel")(fuel.fuel)
 app.command("health")(health.health)
+app.command("cpu")(cpu.cpu)
+app.command("gpu")(gpu.gpu)
 
 
 if __name__ == "__main__":
