@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import os
 import pwd
 import shutil
@@ -21,6 +22,22 @@ from typing import Dict, List, Optional, Tuple
 DRM = Path("/sys/class/drm")
 PROC = Path("/proc")
 VENDORS = {"0x10de": "NVIDIA", "0x1002": "AMD", "0x8086": "Intel"}
+# Software-only DRM devices: they show up under /sys/class/drm but are not GPUs.
+VIRTUAL_DRIVERS = {"vgem", "vkms", "simpledrm", "simple-framebuffer", "efifb", "vesafb"}
+# WSL2 keeps the Windows NVIDIA driver's nvidia-smi here, usually not on PATH.
+WSL_NVIDIA_SMI = "/usr/lib/wsl/lib/nvidia-smi"
+
+
+def is_wsl() -> bool:
+    v = (_read(Path("/proc/version")) or "").lower()
+    return "microsoft" in v or "wsl" in v or Path("/dev/dxg").exists()
+
+
+def _nvidia_smi_path() -> Optional[str]:
+    found = shutil.which("nvidia-smi")
+    if found:
+        return found
+    return WSL_NVIDIA_SMI if os.access(WSL_NVIDIA_SMI, os.X_OK) else None
 
 
 def _read(path: Path) -> Optional[str]:
@@ -93,19 +110,82 @@ class GPU:
     engines: Dict[str, float] = field(default_factory=dict)   # render/video/... %
     processes: List[GPUProcess] = field(default_factory=list)
     pci: str = ""
+    processes_hidden: bool = False        # WSL2: the Windows driver doesn't share per-process info
+
+
+@dataclass
+class GPUContainer:
+    name: str
+    image: str
+    status: str
+    gpus: str          # "all", "1", "device 0", …
 
 
 @dataclass
 class GPUReport:
     gpus: List[GPU]
     notes: List[str] = field(default_factory=list)
+    containers: Optional[List[GPUContainer]] = None   # None = docker not available
+
+
+# ---- Docker containers with GPU access ------------------------------------------
+
+def _docker(*args: str) -> Tuple[Optional[str], str]:
+    try:
+        r = subprocess.run(["docker", *args], capture_output=True, text=True, timeout=15)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return None, str(e)
+    return (r.stdout, "") if r.returncode == 0 else (None, r.stderr.strip())
+
+
+def gpu_containers() -> Tuple[Optional[List[GPUContainer]], Optional[str]]:
+    """Running containers started with GPU access (--gpus, compose GPU
+    reservations, or the older --runtime=nvidia). Returns (containers, note)."""
+    if not shutil.which("docker"):
+        return None, None
+    ids, err = _docker("ps", "-q")
+    if ids is None:
+        if "permission denied" in err.lower():
+            return None, ("Can't ask Docker which containers use the GPU: add yourself to the docker group "
+                          "([bold]sudo usermod -aG docker $USER[/], then log in again).")
+        return None, f"Couldn't list Docker containers: {err or 'docker ps failed'}"
+    ids_list = ids.split()
+    if not ids_list:
+        return [], None
+    out, err = _docker("inspect", *ids_list)
+    if out is None:
+        return None, f"Couldn't inspect Docker containers: {err}"
+    found = []
+    for c in json.loads(out):
+        host = c.get("HostConfig") or {}
+        gpus = None
+        for req in host.get("DeviceRequests") or []:
+            caps = [cap for group in (req.get("Capabilities") or []) for cap in group]
+            if "gpu" in caps or req.get("Driver") == "nvidia":
+                if req.get("DeviceIDs"):
+                    gpus = "device " + ",".join(req["DeviceIDs"])
+                else:
+                    gpus = "all" if req.get("Count") == -1 else str(req.get("Count"))
+        if gpus is None and host.get("Runtime") == "nvidia":
+            env = dict(e.split("=", 1) for e in (c.get("Config") or {}).get("Env") or [] if "=" in e)
+            gpus = env.get("NVIDIA_VISIBLE_DEVICES", "all")
+        if gpus is None:
+            continue
+        state = c.get("State") or {}
+        found.append(GPUContainer(
+            name=c.get("Name", "").lstrip("/"),
+            image=(c.get("Config") or {}).get("Image", ""),
+            status=state.get("Status", ""),
+            gpus=gpus,
+        ))
+    return sorted(found, key=lambda x: x.name), None
 
 
 # ---- NVIDIA -------------------------------------------------------------------
 
 def _smi(*args: str) -> Optional[str]:
     try:
-        r = subprocess.run(["nvidia-smi", *args], capture_output=True, text=True, timeout=15)
+        r = subprocess.run([_nvidia_smi_path() or "nvidia-smi", *args], capture_output=True, text=True, timeout=15)
     except (OSError, subprocess.TimeoutExpired):
         return None
     return r.stdout if r.returncode == 0 else None
@@ -280,11 +360,19 @@ def _sysfs_gpus(interval: float, skip_nvidia: bool) -> Tuple[List[GPU], List[str
     by_pdev: Dict[str, GPU] = {}
     for card in _drm_cards():
         dev = card / "device"
-        vendor = VENDORS.get(_read(dev / "vendor") or "", "Unknown")
+        if not dev.exists():
+            continue
+        driver = os.path.basename(os.path.realpath(dev / "driver")) if (dev / "driver").exists() else ""
+        devname = os.path.basename(os.path.realpath(dev)).split(".")[0]   # "vgem", "simple-framebuffer"
+        vendor_id = _read(dev / "vendor")
+        if driver in VIRTUAL_DRIVERS or devname in VIRTUAL_DRIVERS or (not vendor_id and not driver):
+            continue   # e.g. vgem on WSL2: a software device, not a GPU
+        vendor = VENDORS.get(vendor_id or "", "Unknown")
         if vendor == "NVIDIA" and skip_nvidia:
             continue   # already covered by nvidia-smi
         slot = os.path.basename(os.path.realpath(dev))
-        g = GPU(index=len(gpus), name=_lspci_name(slot) or f"{vendor} GPU", vendor=vendor, pci=slot)
+        fallback = f"{vendor} GPU" if vendor != "Unknown" else f"GPU ({driver or 'unknown driver'})"
+        g = GPU(index=len(gpus), name=_lspci_name(slot) or fallback, vendor=vendor, pci=slot)
         g.temp, g.power = _hwmon(dev)
         if vendor == "AMD":
             g.util = _num(_read(dev / "gpu_busy_percent"))
@@ -356,8 +444,11 @@ def _sysfs_gpus(interval: float, skip_nvidia: bool) -> Tuple[List[GPU], List[str
 def sample(interval: float = 1.0) -> GPUReport:
     gpus: List[GPU] = []
     notes: List[str] = []
-    if shutil.which("nvidia-smi"):
+    if _nvidia_smi_path():
         g, n = _nvidia()
+        if is_wsl():
+            for x in g:
+                x.processes_hidden = not x.processes
         gpus += g
         notes += n
     g, n = _sysfs_gpus(interval, skip_nvidia=bool(gpus))
@@ -365,6 +456,15 @@ def sample(interval: float = 1.0) -> GPUReport:
         x.index = len(gpus)
         gpus.append(x)
     notes += n
+    if not gpus and is_wsl():
+        notes.append(
+            "This looks like WSL2 (Linux running inside Windows). WSL only lets Linux see NVIDIA GPUs, "
+            f"through {WSL_NVIDIA_SMI}, and that isn't there. Intel/AMD GPU usage is only visible "
+            "from Windows (Task Manager > Performance > GPU)."
+        )
     for x in gpus:
         x.processes.sort(key=lambda p: ((p.util or 0), (p.vram or 0)), reverse=True)
-    return GPUReport(gpus=gpus, notes=notes)
+    containers, note = gpu_containers() if gpus else (None, None)
+    if note:
+        notes.append(note)
+    return GPUReport(gpus=gpus, notes=notes, containers=containers)

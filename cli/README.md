@@ -15,6 +15,8 @@ kaleem cpu                        # CPU in use vs free, per-core bars, top 10 pr
 kaleem cpu -g -n 5                # ...group processes by name (all chrome together), top 5
 kaleem cpu -w                     # live refresh like top (Ctrl+C to stop)
 kaleem gpu                        # GPU busy %, VRAM used/free, temp/power, processes on the GPU
+                                  # ...plus Docker containers started with --gpus
+                                  # (WSL2: per-process usage is hidden by the Windows driver)
 sudo $(which kaleem) gpu          # AMD/Intel: also see other users' processes
 kaleem --help / kaleem <cmd> -h
 ```

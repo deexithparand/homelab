@@ -86,6 +86,11 @@ def _gpu_block(g: gpu_service.GPU, top: int) -> List:
         if len(g.processes) > top:
             tbl.caption = f"…and {len(g.processes) - top} more (use -n)"
         parts += [Text(), tbl]
+    elif g.processes_hidden:
+        parts.append(Text.from_markup(
+            "[dim]Per-process usage isn't available: under WSL2 the Windows driver doesn't share it with Linux.\n"
+            "The totals above still include everything, containers too.[/]"
+        ))
     else:
         parts.append(Text.from_markup("[dim]No processes are using this GPU right now.[/]"))
     return parts
@@ -95,6 +100,22 @@ def _render(r: gpu_service.GPUReport, top: int) -> Group:
     parts: List = [Text.from_markup(f"[dim]Host: {system.hostname()}[/]")]
     for g in r.gpus:
         parts += [Text()] + _gpu_block(g, top)
+    if r.containers:
+        tbl = Table(
+            title="🐳 Containers with GPU access", title_justify="left",
+            caption="These can use the GPU; the GPU's totals above include their usage.",
+            caption_justify="left",
+        )
+        tbl.add_column("Container", style="bold")
+        tbl.add_column("Image", style="dim")
+        tbl.add_column("GPUs", justify="center")
+        tbl.add_column("Status")
+        for c in r.containers:
+            colour = "green" if c.status == "running" else "yellow"
+            tbl.add_row(c.name, c.image, c.gpus, f"[{colour}]{c.status}[/]")
+        parts += [Text(), tbl]
+    elif r.containers == []:
+        parts += [Text(), Text.from_markup("[dim]🐳 No running Docker containers have GPU access.[/]")]
     for n in r.notes:
         parts += [Text(), Text.from_markup(f"[yellow]ℹ[/] {n}")]
     return Group(*parts)
